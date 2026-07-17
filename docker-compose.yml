@@ -1,0 +1,43 @@
+services:
+  redpanda:
+    image: redpandadata/redpanda:v24.1.7
+    command:
+      - redpanda start --overprovisioned --smp 1 --memory 1G --reserve-memory 0M
+      - --node-id 0 --check=false
+      - --kafka-addr PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
+      - --advertise-kafka-addr PLAINTEXT://redpanda:29092,OUTSIDE://localhost:9092
+    ports: ["9092:9092"]
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health"]
+      interval: 10s
+      retries: 10
+  console:
+    image: redpandadata/console:v2.5.2
+    environment:
+      KAFKA_BROKERS: redpanda:29092
+    ports: ["8080:8080"]
+    depends_on: [redpanda]
+  webhook_app:
+    build: .
+    command: uvicorn src.webhook_app:app --host 0.0.0.0 --port 8000
+    environment: &env
+      KAFKA_BOOTSTRAP: redpanda:29092
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-change-me}
+      SUBSCRIBER_URL: http://receiver:9000/alerts
+    ports: ["8000:8000"]
+    depends_on: [redpanda]
+  consumer:
+    build: .
+    command: python -m src.consumer_risk
+    environment: *env
+    depends_on: [redpanda]
+  producer:
+    build: .
+    command: python -m src.producer_sim --speed 50
+    environment: *env
+    depends_on: [redpanda]
+  receiver:
+    build: .
+    command: python -m src.receiver_demo
+    environment: *env
+    ports: ["9000:9000"]
