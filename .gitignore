@@ -3,4 +3,5 @@ __pycache__/
 .env
 data/stream.duckdb
 data/metrics.json
+data/metrics_*.json
 .pytest_cache/

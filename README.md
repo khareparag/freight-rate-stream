@@ -39,8 +39,16 @@ tick noise is calibrated to the study's published CVs, never passed off as marke
 
 ## Measured on this machine
 
-[MEASURE AT BUILD: events/sec sustained | p50/p95 produce-to-alert latency | alerts fired
-on 2019-2022 replay vs quiet-window count]
+Windows laptop, Docker Desktop (WSL 2), 17 July 2026. Full JSON in [docs/metrics/](docs/metrics/).
+
+    2019-2022 replay at 200 events/s target: 2,136 events consumed, 212 events/s sustained
+    produce-to-alert latency: p50 121 ms, p95 1.6 s (p95 dominated by consumer-group startup)
+    alerts on the replay: 51 breach + 314 watch
+    breaches by source year: 2020 x 27, 2021 x 10, 2022 x 14
+    top breach lanes: FR/air 12, ES/road 11, DE/air 8 (the 2020 air shock fires where the study shows it)
+    quiet-window replay 2015-2018: 2 breach + 70 watch on 2,160 events (false-positive floor)
+    unthrottled burst of the same replay: consumer drains 479 events/s, max backlog 6.2 s
+    determinism: seeded simulation, identical alert set across machines and runs
 
 ## Topics
 

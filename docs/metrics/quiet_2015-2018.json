@@ -1,0 +1,30 @@
+{
+  "quotes_total": 2160,
+  "quotes_by_source": {
+    "sim-replay-sppi": 2160
+  },
+  "consume_wall_seconds": 9.74,
+  "events_per_sec_sustained": 221.7,
+  "ingest_lag_ms": {
+    "p50": 44.0,
+    "p95": 1850.0,
+    "max": 1883
+  },
+  "alerts_total": 72,
+  "alerts_by_severity": {
+    "breach": 2,
+    "watch": 70
+  },
+  "produce_to_alert_latency_ms": {
+    "p50": 66.0,
+    "p95": 1835.8000000000002
+  },
+  "breaches_by_src_year": {
+    "2017": 1,
+    "2018": 1
+  },
+  "breaches_by_market_mode": {
+    "NL/road": 1,
+    "IT/air": 1
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "quotes_total": 2136,
+  "quotes_by_source": {
+    "sim-replay-sppi": 2136
+  },
+  "consume_wall_seconds": 10.09,
+  "events_per_sec_sustained": 211.7,
+  "ingest_lag_ms": {
+    "p50": 115.5,
+    "p95": 2173.0,
+    "max": 2243
+  },
+  "alerts_total": 365,
+  "alerts_by_severity": {
+    "breach": 51,
+    "watch": 314
+  },
+  "produce_to_alert_latency_ms": {
+    "p50": 121.0,
+    "p95": 1588.0
+  },
+  "breaches_by_src_year": {
+    "2020": 27,
+    "2021": 10,
+    "2022": 14
+  },
+  "breaches_by_market_mode": {
+    "FR/air": 12,
+    "ES/road": 11,
+    "DE/air": 8,
+    "IT/air": 6,
+    "NL/road": 6,
+    "PL/road": 4,
+    "DE/road": 3,
+    "FR/road": 1
+  }
+}
