@@ -7,7 +7,7 @@ leave as Kafka events plus HMAC-signed webhooks.
 
 Stack: Kafka API (Redpanda), Python, FastAPI, pydantic contracts, DuckDB, Docker Compose.
 
-![Architecture](docs/architecture.md) | [Demo GIF](docs/demo.gif)
+![Replay demo: Redpanda Console and the webhook receiver during the 2019-2022 replay](docs/demo.gif)
 
 ## Quickstart (under 10 minutes, Docker Desktop required)
 
