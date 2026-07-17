@@ -1,6 +1,12 @@
-"""Consume rate quotes, score rolling z-risk, emit alerts, sink to DuckDB."""
+"""Consume rate quotes, score rolling z-risk, emit alerts, sink to DuckDB.
+
+Sink writes are batched (one transaction per SINK_BATCH events or SINK_FLUSH_S
+seconds): per-event autocommit throttled the consumer below the producer rate.
+Scoring, alert publish and outbound webhooks stay per-event and immediate.
+"""
 import json
 import signal
+import time
 from collections import defaultdict, deque
 from statistics import mean, stdev
 
@@ -13,6 +19,9 @@ from .schemas import RateQuote, RiskAlert, now_iso
 from .webhook_sign import sign
 
 windows: dict[tuple, deque] = defaultdict(lambda: deque(maxlen=settings.WINDOW_N))
+
+SINK_BATCH = 500
+SINK_FLUSH_S = 0.5
 
 
 def score(key: tuple, quote: RateQuote) -> RiskAlert | None:
@@ -43,6 +52,7 @@ def main():
         "group.id": "risk-scorer", "auto.offset.reset": "earliest",
     })
     producer = Producer({"bootstrap.servers": settings.KAFKA_BOOTSTRAP})
+    webhook = httpx.Client(timeout=5.0)  # persistent connection to the subscriber
     db = duckdb.connect(settings.DUCKDB_PATH)
     db.execute("""CREATE TABLE IF NOT EXISTS quotes(
         event_id VARCHAR, occurred_at VARCHAR, consumed_at VARCHAR, source VARCHAR,
@@ -56,9 +66,30 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: state.update(running=False))
     signal.signal(signal.SIGINT, lambda *_: state.update(running=False))
 
+    q_buf: list[list] = []
+    a_buf: list[list] = []
+    last_flush = time.monotonic()
+
+    def flush_sink():
+        nonlocal last_flush
+        if q_buf or a_buf:
+            db.execute("BEGIN TRANSACTION")
+            if q_buf:
+                db.executemany(
+                    "INSERT INTO quotes VALUES (?,?,?,?,?,?,?,?)", q_buf)
+            if a_buf:
+                db.executemany(
+                    "INSERT INTO alerts VALUES (?,?,?,?,?,?,?)", a_buf)
+            db.execute("COMMIT")
+            q_buf.clear()
+            a_buf.clear()
+        last_flush = time.monotonic()
+
     while state["running"]:
-        msg = consumer.poll(1.0)
+        msg = consumer.poll(0.2)
         if msg is None or msg.error():
+            if time.monotonic() - last_flush >= SINK_FLUSH_S:
+                flush_sink()
             continue
         try:
             quote = RateQuote.model_validate_json(msg.value())
@@ -66,10 +97,10 @@ def main():
             producer.produce(settings.TOPIC_DLQ, value=msg.value())
             producer.poll(0)
             continue
-        src_date = (quote.meta or {}).get("src_date")
-        db.execute("INSERT INTO quotes VALUES (?,?,?,?,?,?,?,?)", [
+        q_buf.append([
             quote.event_id, quote.occurred_at, now_iso(), quote.source,
-            quote.market, quote.mode, quote.value, src_date])
+            quote.market, quote.mode, quote.value,
+            (quote.meta or {}).get("src_date")])
         alert = score((quote.market, quote.mode), quote)
         if alert:
             body = alert.model_dump_json()
@@ -77,16 +108,19 @@ def main():
                              key=f"{alert.market}.{alert.mode}".encode(),
                              value=body.encode())
             producer.poll(0)
-            db.execute("INSERT INTO alerts VALUES (?,?,?,?,?,?,?)", [
+            a_buf.append([
                 alert.event_id, alert.occurred_at, alert.market, alert.mode,
                 alert.zscore, alert.severity, alert.source_event_id])
             try:  # outbound webhook, HMAC-signed
-                httpx.post(settings.SUBSCRIBER_URL, content=body, headers={
+                webhook.post(settings.SUBSCRIBER_URL, content=body, headers={
                     "Content-Type": "application/json",
-                    "X-Signature": sign(body)}, timeout=5.0)
+                    "X-Signature": sign(body)})
             except httpx.HTTPError:
                 pass  # alert stays on the topic; delivery is at-least-once via replay
+        if len(q_buf) >= SINK_BATCH or time.monotonic() - last_flush >= SINK_FLUSH_S:
+            flush_sink()
 
+    flush_sink()
     producer.flush(5)
     consumer.close()
     db.close()  # clean checkpoint so the sink opens read-only for measurement
