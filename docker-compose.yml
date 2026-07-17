@@ -1,43 +1,90 @@
+x-app-env: &app-env
+  KAFKA_BOOTSTRAP: redpanda:29092
+  WEBHOOK_SECRET: ${WEBHOOK_SECRET:-change-me}
+  SUBSCRIBER_URL: http://receiver:9000/alerts
+
 services:
   redpanda:
     image: redpandadata/redpanda:v24.1.7
     command:
-      - redpanda start --overprovisioned --smp 1 --memory 1G --reserve-memory 0M
-      - --node-id 0 --check=false
-      - --kafka-addr PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
-      - --advertise-kafka-addr PLAINTEXT://redpanda:29092,OUTSIDE://localhost:9092
-    ports: ["9092:9092"]
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:29092,external://0.0.0.0:9092
+      - --advertise-kafka-addr internal://redpanda:29092,external://localhost:9092
+      - --rpc-addr redpanda:33145
+      - --advertise-rpc-addr redpanda:33145
+      - --mode dev-container
+      - --smp 1
+      - --default-log-level=warn
+    ports:
+      - "9092:9092"
     healthcheck:
-      test: ["CMD", "rpk", "cluster", "health"]
-      interval: 10s
-      retries: 10
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
   console:
     image: redpandadata/console:v2.5.2
     environment:
       KAFKA_BROKERS: redpanda:29092
-    ports: ["8080:8080"]
-    depends_on: [redpanda]
+    ports:
+      - "8080:8080"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
   webhook_app:
     build: .
     command: uvicorn src.webhook_app:app --host 0.0.0.0 --port 8000
-    environment: &env
-      KAFKA_BOOTSTRAP: redpanda:29092
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-change-me}
-      SUBSCRIBER_URL: http://receiver:9000/alerts
-    ports: ["8000:8000"]
-    depends_on: [redpanda]
+    environment: *app-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
   consumer:
     build: .
     command: python -m src.consumer_risk
-    environment: *env
-    depends_on: [redpanda]
-  producer:
-    build: .
-    command: python -m src.producer_sim --speed 50
-    environment: *env
-    depends_on: [redpanda]
+    environment:
+      <<: *app-env
+      DUCKDB_PATH: /duck/stream.duckdb
+    volumes:
+      - duck:/duck
+      - ./data:/app/data
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
   receiver:
     build: .
     command: python -m src.receiver_demo
-    environment: *env
-    ports: ["9000:9000"]
+    environment: *app-env
+    ports:
+      - "9000:9000"
+    restart: unless-stopped
+
+  fx:
+    build: .
+    command: python -m src.producer_fx
+    environment: *app-env
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  producer:
+    build: .
+    command: python -m src.producer_sim --replay 2019-2022 --speed 200
+    environment: *app-env
+    profiles: ["demo"]
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+volumes:
+  duck:

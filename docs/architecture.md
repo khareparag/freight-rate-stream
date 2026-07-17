@@ -5,7 +5,7 @@ flowchart LR
     SIM[producer_sim<br/>SPPI replay, CV-calibrated ticks] -->|freight.rates.quotes| K[(Redpanda<br/>Kafka API)]
     ECB[producer_fx<br/>ECB daily EURUSD] -->|market.fx.eurusd| K
     WH[webhook_app FastAPI<br/>POST /webhooks/rates/inbound<br/>HMAC verified] -->|freight.rates.quotes| K
-    K -->|consume| C[consumer_risk<br/>rolling z-score, window n=8]
+    K -->|consume| C[consumer_risk<br/>rolling z-score, 8-quarter window]
     C -->|freight.risk.alerts| K
     C -->|invalid events| DLQ[(freight.rates.dlq)]
     C --> DB[(DuckDB sink<br/>quotes + alerts)]

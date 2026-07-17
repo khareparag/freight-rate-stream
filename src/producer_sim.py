@@ -46,9 +46,21 @@ def ticks(row_value: float, next_value: float, cv: float, rng: random.Random):
         yield round(base + noise, 3)
 
 
+def produce_safe(producer: Producer, topic: str, key: bytes, value: bytes):
+    """Produce with local-queue backpressure instead of BufferError crashes."""
+    while True:
+        try:
+            producer.produce(topic, key=key, value=value)
+            producer.poll(0)
+            return
+        except BufferError:
+            producer.poll(0.5)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--speed", type=int, default=50, help="events per second")
+    ap.add_argument("--speed", type=int, default=50,
+                    help="events per second; 0 = unthrottled")
     ap.add_argument("--replay", type=str, default=None, help="e.g. 2019-2022")
     args = ap.parse_args()
 
@@ -57,26 +69,34 @@ def main():
     df = load_series(settings.CALIB_CSV, args.replay)
 
     sent = 0
+    t0 = time.monotonic()
     for (market, mode), g in df.groupby(["market", "mode"], sort=True):
-        vals = g["value"].tolist()
-        for v0, v1 in zip(vals, vals[1:]):
-            cv = CALIB_CV.get((market, mode), 0.1)
+        rows = list(zip(g["date"].tolist(), g["value"].tolist()))
+        cv = CALIB_CV.get((market, mode), 0.1)
+        for (d0, v0), (_d1, v1) in zip(rows, rows[1:]):
             for tick in ticks(v0, v1, cv, rng):
                 evt = RateQuote(
                     source="sim-replay-sppi", market=market, mode=mode,
-                    value=tick, meta={"sim_seed": SIM_SEED, "calib_cv": cv},
+                    value=tick,
+                    meta={"sim_seed": SIM_SEED, "calib_cv": cv, "src_date": d0},
                 )
-                producer.produce(
-                    settings.TOPIC_QUOTES,
+                produce_safe(
+                    producer, settings.TOPIC_QUOTES,
                     key=f"{market}.{mode}".encode(),
                     value=evt.model_dump_json().encode(),
                 )
                 sent += 1
-                if sent % args.speed == 0:
+                if args.speed > 0 and sent % args.speed == 0:
                     producer.flush()
                     time.sleep(1)
     producer.flush()
-    print(json.dumps({"sent": sent}))
+    elapsed = time.monotonic() - t0
+    print(json.dumps({
+        "sent": sent,
+        "elapsed_s": round(elapsed, 2),
+        "producer_events_per_sec": round(sent / elapsed, 1) if elapsed > 0 else None,
+        "replay": args.replay,
+    }))
 
 
 if __name__ == "__main__":
