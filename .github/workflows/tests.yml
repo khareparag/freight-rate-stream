@@ -1,0 +1,49 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pip freeze
+      - run: pytest -q
+
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up -d --build --wait redpanda webhook_app receiver consumer
+      - run: docker compose run --rm producer python -m src.producer_sim --replay 2019-2022 --speed 200
+      - run: sleep 20
+      - run: docker compose stop consumer
+      - run: docker compose run --rm --no-deps consumer python -m scripts.measure
+      - name: Compare with the published replay
+        run: docker compose run --rm --no-deps consumer python -m scripts.check_replay
+      - if: failure()
+        run: docker compose logs --tail=50
+
+  ecb-feed:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -c "from src.producer_fx import fetch_usd; r = fetch_usd(); print('EURUSD', r); assert 0.5 < r < 2"
