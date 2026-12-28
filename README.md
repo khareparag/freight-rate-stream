@@ -1,5 +1,7 @@
 # Freight Rate Stream
 
+[![tests](https://github.com/khareparag/freight-rate-stream/actions/workflows/tests.yml/badge.svg)](https://github.com/khareparag/freight-rate-stream/actions/workflows/tests.yml)
+
 Event-driven extension of the [EU Freight Rate Risk Monitor](https://github.com/khareparag/freight-rate-risk-monitor):
 the published batch study, rebuilt as a streaming pipeline. Real Eurostat SPPI values replay
 as an event stream, a consumer scores rate risk in motion with rolling z-scores, and alerts
@@ -8,6 +10,10 @@ leave as Kafka events plus HMAC-signed webhooks.
 Stack: Kafka API (Redpanda), Python, FastAPI, pydantic contracts, DuckDB, Docker Compose.
 
 ![Replay demo: Redpanda Console and the webhook receiver during the 2019-2022 replay](docs/demo.gif)
+
+Status, 28 December 2026: maintained. Dependencies updated, and the 2019-2022 replay gives the
+same quote and alert counts as the published run. CI repeats that check on every change and
+tests the live ECB feed weekly.
 
 ## Quickstart (under 10 minutes, Docker Desktop required)
 
@@ -40,6 +46,7 @@ tick noise is calibrated to the study's published CVs, never passed off as marke
 ## Measured on this machine
 
 Windows laptop, Docker Desktop (WSL 2), 17 July 2026. Full JSON in [docs/metrics/](docs/metrics/).
+Throughput and latency were measured with the dependency versions of that date.
 
     2019-2022 replay at 200 events/s target: 2,136 events consumed, 212 events/s sustained
     produce-to-alert latency: p50 121 ms, p95 1.6 s (p95 dominated by consumer-group startup)
@@ -74,6 +81,11 @@ so the streaming system reproduces the study's selectivity instead of flagging t
 Replay validation: the 2020 air-freight shock fires breach alerts where the study's charts
 show the spike; a quiet-window replay (2015-2018) stays near zero. All four values are
 env-tunable (.env).
+
+## Related projects
+
+- [EU Freight Rate Risk Monitor](https://github.com/khareparag/freight-rate-risk-monitor): the study behind this pipeline
+- [Air](https://air.rfq.ch/) and [road](https://road.rfq.ch/) freight contract benchmarks: separate live sites, not fed by this repo
 
 ## Limits, stated up front
 
